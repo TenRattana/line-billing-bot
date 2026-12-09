@@ -196,6 +196,7 @@ def schedule(scheduler) -> None:
     scheduler.add_job(
         _daily_reload, trigger="cron", hour=19, minute=0, id="retry_receivables", kwargs={"retry": True}
     )
+    scheduler.add_job(refresh, trigger="cron", hour=12, minute=10, id="noon_receivables")
 
 
 try:
