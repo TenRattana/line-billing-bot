@@ -120,6 +120,8 @@ BACKOFFICE_COOKIE_SECURE=true
 | `BACKOFFICE_SECRET` | ✅ | ใช้ sign cookie ถ้าสั้นกว่า 32 ตัว backoffice จะไม่เปิด สร้างด้วย `openssl rand -hex 32` |
 | `BACKOFFICE_COOKIE_SECURE` | | `true` เมื่อเข้า backoffice ผ่าน HTTPS |
 | `RELOAD_TOKEN` | | รหัสของ `/internal/reload` สร้างด้วย `openssl rand -hex 32` ถ้าเว้นว่าง endpoint นี้จะปิด |
+| `TELEGRAM_BOT_TOKEN` | | token ของบอท Telegram ที่แจ้งผลการโหลดข้อมูลทุกรอบ (12:10, 18:30, 19:00, `/internal/reload`) และทุก error ใน log ถ้าเว้นว่างจะไม่แจ้ง |
+| `TELEGRAM_CHAT_ID` | | chat ที่รับข้อความแจ้ง เช่น `-5508001620` |
 | `RICH_MENU_FONT` | | path ของฟอนต์ไทย ไม่ต้องใส่ เพราะ image ติดตั้งฟอนต์ให้แล้ว |
 
 ค่าที่ compose ตั้งให้เอง ไม่ต้องใส่ใน `.env`: `ATTACHMENT_DIR`, `DATABASE_HOST`

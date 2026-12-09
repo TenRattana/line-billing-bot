@@ -12,6 +12,7 @@ from app.config import LIFF_ALLOWED_ORIGIN, LINE_RICH_MENU_SETUP_ENABLED, RELOAD
 from app.identity import directory, repository
 from app.line import api as line_api
 from app.line import richmenu
+from app.notify import TelegramHandler, notify
 from app.routes.line import router as line_router
 from app.routes import liff
 
@@ -20,12 +21,23 @@ logging.basicConfig(
     format="%(asctime)s %(levelname)s %(name)s: %(message)s",
 )
 
+# "uvicorn" does not pass its logs to the root logger, and it logs the requests that crash.
+for name in ("", "uvicorn"):
+    logging.getLogger(name).addHandler(TelegramHandler())
+
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     attachments.clear_temp()
+
+    if not receivables.CUSTOMERS:  # the import-time load failed before the handler was in place
+        await notify(
+            "📂 เปิดบอทแล้วโหลดข้อมูลไม่ได้\n"
+            "ผลกระทบ: พนักงานจะไม่เห็นลูกค้าและบิลจนกว่าจะโหลดสำเร็จ (รอบตั้งเวลาถัดไป หรือสั่งโหลดเองผ่าน /internal/reload)\n"
+            "🔧 ดูสาเหตุใน log ของ line-billing-bot"
+        )
 
     # Off until a new LINE channel is verified: setup replaces menus and relinks every user.
     if LINE_RICH_MENU_SETUP_ENABLED:

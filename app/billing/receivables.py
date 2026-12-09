@@ -13,6 +13,7 @@ from functools import cache
 from pathlib import Path
 
 from app.config import BANGKOK
+from app.notify import notify
 
 logger = logging.getLogger(__name__)
 
@@ -128,12 +129,13 @@ def _load(fresh_after: datetime | None = None) -> tuple[dict, list, datetime]:
     exported_at = datetime.fromtimestamp(AR_FILE.stat().st_mtime, timezone.utc)
 
     if fresh_after and exported_at < fresh_after:
-        raise RuntimeError(f"{AR_FILE} is older than {fresh_after}")
+        # The message goes to the Telegram chat as is (refresh), hence Thai.
+        raise RuntimeError(f"ไฟล์ยังเป็นของเก่า (เวลา {exported_at.astimezone(BANGKOK):%d/%m %H:%M}) ระบบต้นทางยังไม่ส่งไฟล์ใหม่มา")
 
     groups, customers = load_groups(), load_customers()
 
     if not groups or not customers:
-        raise RuntimeError("the export has no groups or no customers")
+        raise RuntimeError("ไฟล์ว่าง ไม่มีรายชื่อลูกค้า หรือไม่มีกลุ่มของพนักงาน")
 
     return groups, customers, exported_at
 
@@ -146,13 +148,53 @@ def _apply(loaded: tuple[dict, list, datetime]) -> None:
     logger.info("Loaded %d customers, %d employees with groups", len(CUSTOMERS), len(GROUPS_BY_EMP_CODE))
 
 
-async def refresh(*, fresh_after: datetime | None = None) -> dict:
+def _counts() -> tuple[int, int]:
+    return len(CUSTOMERS), sum(len(customer["invoices"]) for customer in CUSTOMERS)
+
+
+def _file_time() -> str:
+    return "ยังไม่มีข้อมูล" if not CUSTOMERS else f"{EXPORTED_AT.astimezone(BANGKOK):%d/%m/%Y %H:%M} น."
+
+
+def _reason(error: Exception) -> str:
+    if isinstance(error, FileNotFoundError):
+        return "ไม่พบไฟล์ ระบบต้นทางยังไม่ส่งไฟล์มา"
+    if isinstance(error, ValueError):  # bad JSON, or a number that is not one
+        return f"ไฟล์เสีย หรือข้อมูลผิดรูปแบบ อ่านไม่ได้\n🔧 {type(error).__name__}: {error}"
+    if type(error) is RuntimeError:  # raised by _load, already in Thai
+        return str(error)
+    return f"อ่านไฟล์ไม่ได้\n🔧 {type(error).__name__}: {error}"
+
+
+async def refresh(*, fresh_after: datetime | None = None, source: str = "สั่งโหลดเอง", then: str = "") -> dict:
     """Load the exports now. Raises, keeping what is loaded, when they are unusable."""
     global _retry_needed
 
+    old_customers, old_invoices = _counts()
+    old_file = _file_time()
+
+    try:
+        loaded = await asyncio.to_thread(_load, fresh_after)
+    except Exception as error:
+        await notify(
+            f"❌ อัปเดตข้อมูลไม่สำเร็จ ({source})\n"
+            f"สาเหตุ: {_reason(error)}\n"
+            f"👀 พนักงานยังเห็นข้อมูลเดิม: ไฟล์ {old_file}, ลูกค้า {old_customers:,} ราย, บิล {old_invoices:,} ใบ"
+            f"{then}"
+        )
+        error.notified = True  # the logs of this error further up are not sent again
+        raise
+
     # Applied here on the event loop, so customers_for never sees it half done.
-    _apply(await asyncio.to_thread(_load, fresh_after))
+    _apply(loaded)
     _retry_needed = False
+    customers, invoices = _counts()
+    await notify(
+        f"✅ อัปเดตข้อมูลสำเร็จ ({source})\n"
+        f"📄 ไฟล์ {_file_time()}\n"
+        f"👥 ลูกค้า {customers:,} ราย ({customers - old_customers:+,})\n"
+        f"🧾 บิล {invoices:,} ใบ ({invoices - old_invoices:+,})"
+    )
     return {"customers": len(CUSTOMERS), "exported_at": EXPORTED_AT.isoformat()}
 
 
@@ -163,7 +205,15 @@ async def _daily_reload(*, retry: bool = False) -> None:
         return
 
     try:
-        await refresh(fresh_after=datetime.now(BANGKOK).replace(hour=EXPORT_HOUR, minute=0, second=0, microsecond=0))
+        await refresh(
+            fresh_after=datetime.now(BANGKOK).replace(hour=EXPORT_HOUR, minute=0, second=0, microsecond=0),
+            source="รอบ 19:00 น. ลองซ้ำ" if retry else "รอบ 18:30 น.",
+            then=(
+                "\n⚠️ จะใช้ข้อมูลเดิมไปจนถึงรอบพรุ่งนี้ ถ้าไฟล์มาแล้วให้สั่งโหลดเองผ่าน /internal/reload"
+                if retry
+                else "\n⏳ ระบบจะลองใหม่อัตโนมัติตอน 19:00 น."
+            ),
+        )
     except Exception:
         _retry_needed = not retry
         logger.exception("Daily receivables load failed; %s", "keeping the data until tomorrow" if retry else "retry at 19:00")
@@ -196,7 +246,7 @@ def schedule(scheduler) -> None:
     scheduler.add_job(
         _daily_reload, trigger="cron", hour=19, minute=0, id="retry_receivables", kwargs={"retry": True}
     )
-    scheduler.add_job(refresh, trigger="cron", hour=12, minute=10, id="noon_receivables")
+    scheduler.add_job(refresh, trigger="cron", hour=12, minute=10, id="noon_receivables", kwargs={"source": "รอบ 12:10 น."})
 
 
 try:

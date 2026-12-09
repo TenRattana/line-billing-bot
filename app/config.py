@@ -27,3 +27,6 @@ LIFF_ALLOWED_ORIGIN = os.getenv("LIFF_ALLOWED_ORIGIN", "").rstrip("/")
 LIFF_API_PATH = os.getenv("LIFF_API_PATH", "")
 PUBLIC_BASE_URL = require_env("PUBLIC_BASE_URL").rstrip("/")
 RELOAD_TOKEN = os.getenv("RELOAD_TOKEN", "")  # empty: /internal/reload is off
+# Telegram chat told about every receivables load; either empty: no messages.
+TELEGRAM_BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN", "")
+TELEGRAM_CHAT_ID = os.getenv("TELEGRAM_CHAT_ID", "")
