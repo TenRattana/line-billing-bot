@@ -148,14 +148,6 @@ def _apply(loaded: tuple[dict, list, datetime]) -> None:
     logger.info("Loaded %d customers, %d employees with groups", len(CUSTOMERS), len(GROUPS_BY_EMP_CODE))
 
 
-def _counts() -> tuple[int, int]:
-    return len(CUSTOMERS), sum(len(customer["invoices"]) for customer in CUSTOMERS)
-
-
-def _file_time() -> str:
-    return "ยังไม่มีข้อมูล" if not CUSTOMERS else f"{EXPORTED_AT.astimezone(BANGKOK):%d/%m/%Y %H:%M} น."
-
-
 def _reason(error: Exception) -> str:
     if isinstance(error, FileNotFoundError):
         return "ไม่พบไฟล์ ระบบต้นทางยังไม่ส่งไฟล์มา"
@@ -166,35 +158,32 @@ def _reason(error: Exception) -> str:
     return f"อ่านไฟล์ไม่ได้\n🔧 {type(error).__name__}: {error}"
 
 
-async def refresh(*, fresh_after: datetime | None = None, source: str = "สั่งโหลดเอง", then: str = "") -> dict:
-    """Load the exports now. Raises, keeping what is loaded, when they are unusable."""
-    global _retry_needed
+async def refresh(*, fresh_after: datetime | None = None, source: str | None = None, then: str = "") -> dict:
+    """Load the exports now. Raises, keeping what is loaded, when they are unusable.
 
-    old_customers, old_invoices = _counts()
-    old_file = _file_time()
+    Only a scheduled load (given a source) reports its failure to Telegram: whoever
+    calls /internal/reload sees the outcome in the response.
+    """
+    global _retry_needed
 
     try:
         loaded = await asyncio.to_thread(_load, fresh_after)
     except Exception as error:
-        await notify(
-            f"❌ อัปเดตข้อมูลไม่สำเร็จ ({source})\n"
-            f"สาเหตุ: {_reason(error)}\n"
-            f"👀 พนักงานยังเห็นข้อมูลเดิม: ไฟล์ {old_file}, ลูกค้า {old_customers:,} ราย, บิล {old_invoices:,} ใบ"
-            f"{then}"
-        )
-        error.notified = True  # the logs of this error further up are not sent again
+        if source:
+            invoices = sum(len(customer["invoices"]) for customer in CUSTOMERS)
+            old_file = f"{EXPORTED_AT.astimezone(BANGKOK):%d/%m/%Y %H:%M} น." if CUSTOMERS else "ยังไม่มีข้อมูล"
+            await notify(
+                f"❌ อัปเดตข้อมูลไม่สำเร็จ ({source})\n"
+                f"สาเหตุ: {_reason(error)}\n"
+                f"👀 พนักงานยังเห็นข้อมูลเดิม: ไฟล์ {old_file}, ลูกค้า {len(CUSTOMERS):,} ราย, บิล {invoices:,} ใบ"
+                f"{then}"
+            )
+        error.notified = True  # its logs further up are not sent to Telegram (TelegramHandler)
         raise
 
     # Applied here on the event loop, so customers_for never sees it half done.
     _apply(loaded)
     _retry_needed = False
-    customers, invoices = _counts()
-    await notify(
-        f"✅ อัปเดตข้อมูลสำเร็จ ({source})\n"
-        f"📄 ไฟล์ {_file_time()}\n"
-        f"👥 ลูกค้า {customers:,} ราย ({customers - old_customers:+,})\n"
-        f"🧾 บิล {invoices:,} ใบ ({invoices - old_invoices:+,})"
-    )
     return {"customers": len(CUSTOMERS), "exported_at": EXPORTED_AT.isoformat()}
 
 

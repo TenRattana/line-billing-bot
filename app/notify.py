@@ -1,4 +1,4 @@
-"""Telegram messages to the people who run the bot: receivables loads and every logged error."""
+"""Telegram messages to the people who run the bot: failed scheduled loads and every logged error."""
 
 import asyncio
 import logging
